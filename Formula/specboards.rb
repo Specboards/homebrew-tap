@@ -1,10 +1,12 @@
 # Homebrew formula for the Specboards CLI.
 #
-# The maintained SOURCE of this file is `packaging/homebrew/specboards.rb` in
-# Specboards/Specboards. The copy in the tap repo (Specboards/homebrew-tap, as
-# `Formula/specboards.rb`) is what `brew install specboards/tap/specboards`
-# actually reads. The two must stay byte-identical, so edit the source and copy
-# it over; never hand-edit the tap. packaging/homebrew/README.md has the steps.
+# This file is the source of truth; there is no copy of it anywhere else. Edit
+# it here.
+#
+# The `url` and `sha256` lines are the exception: they are owned by
+# .github/workflows/bump-formula.yml, which rewrites them when a new
+# @specboards/cli lands on npm. Changing them by hand is harmless but pointless,
+# since the next scheduled run will recompute them.
 
 class Specboards < Formula
   desc "Command-line interface for Specboards (specs, status, GitHub links)"

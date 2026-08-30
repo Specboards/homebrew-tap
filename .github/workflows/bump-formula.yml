@@ -1,0 +1,80 @@
+# Keep Formula/specboards.rb pointing at the newest published @specboards/cli.
+#
+# This is a PULL, not a push: the tap notices a new npm release and updates
+# itself, rather than the CLI's release workflow reaching across from
+# Specboards/Specboards to write here. That is deliberate. A push would need a
+# credential in the main repo that can write to this one, sitting alongside the
+# npm publish token, so one leaked secret would get an attacker both the package
+# and the formula that tells people to trust it. Nothing here needs a secret at
+# all: GITHUB_TOKEN can write to its own repository and nowhere else.
+#
+# The cost is latency. A publish is picked up within six hours rather than
+# instantly. Run the workflow by hand ("Run workflow" on the Actions tab, or
+# `gh workflow run bump-formula.yml -R Specboards/homebrew-tap`) right after a
+# release if you do not want to wait.
+name: Bump formula
+
+on:
+  schedule:
+    # Offset from the hour: scheduled runs bunched on :00 are the ones GitHub
+    # delays under load, and nothing here is urgent enough to want the queue.
+    - cron: "23 */6 * * *"
+  workflow_dispatch:
+
+# Only what the commit needs. No packages, no actions, no pull-requests.
+permissions:
+  contents: write
+
+concurrency:
+  group: bump-formula
+  cancel-in-progress: false
+
+jobs:
+  bump:
+    # A fork that inherits this workflow must never push, and has no write token
+    # anyway; failing the guard makes that explicit rather than incidental.
+    if: github.repository == 'Specboards/homebrew-tap'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: 22
+
+      - name: Rewrite url and sha256 for the latest release
+        run: node scripts/bump-formula.mjs
+
+      - name: Stop here if the formula was already current
+        id: changed
+        run: |
+          if git diff --quiet -- Formula/specboards.rb; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            echo "Formula already matches the latest release."
+          else
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+            git --no-pager diff -- Formula/specboards.rb
+          fi
+
+      # Homebrew refuses to audit a formula by file path, so tap this checkout
+      # as if it were the real thing. `--online` is the point: it fetches the
+      # url the formula now names, which catches a bump that parses fine but
+      # points at something that is not there.
+      - name: Audit the result
+        if: steps.changed.outputs.changed == 'true'
+        run: |
+          brew tap specboards/tap "$PWD"
+          brew audit --strict --online specboards/tap/specboards
+          brew style specboards/tap/specboards
+
+      - name: Commit and push
+        if: steps.changed.outputs.changed == 'true'
+        run: |
+          version="$(grep -oE 'cli-[0-9]+\.[0-9]+\.[0-9]+\.tgz' Formula/specboards.rb \
+            | sed -E 's/^cli-(.*)\.tgz$/\1/')"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add Formula/specboards.rb
+          git commit -m "specboards ${version}" \
+            -m "Automated by .github/workflows/bump-formula.yml. The sha256 was computed from the tarball the url names, in the same run."
+          git push
