@@ -101,13 +101,15 @@ if (unexpected.length) die(`would have changed unexpected lines: ${unexpected.jo
 
 if (before === after) {
   console.log(`formula already at ${version} (${sha256.slice(0, 12)}…); nothing to do`);
-  console.log(`changed=false version=${version}`);
+  console.log(`changed=false`);
+  console.log(`version=${version}`);
   process.exit(0);
 }
 
 if (checkOnly) {
   console.log(`formula is behind: would move to ${version}`);
-  console.log(`changed=true version=${version}`);
+  console.log(`changed=true`);
+  console.log(`version=${version}`);
   process.exit(0);
 }
 
@@ -115,4 +117,5 @@ writeFileSync(FORMULA, after);
 console.log(`bumped to ${version}`);
 console.log(`  url    ${tarball}`);
 console.log(`  sha256 ${sha256}`);
-console.log(`changed=true version=${version}`);
+console.log(`changed=true`);
+console.log(`version=${version}`);
