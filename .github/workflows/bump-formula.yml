@@ -12,6 +12,12 @@
 # instantly. Run the workflow by hand ("Run workflow" on the Actions tab, or
 # `gh workflow run bump-formula.yml -R Specboards/homebrew-tap`) right after a
 # release if you do not want to wait.
+#
+# Three jobs, in this order for a reason: the formula is proved to install on a
+# real Mac BEFORE it is pushed. `brew install specboards/tap/specboards` is the
+# install path the README leads with, so a formula that does not build is a
+# user-facing outage, and verifying after the push would only tell us we had
+# already caused one.
 name: Bump formula
 
 on:
@@ -21,20 +27,21 @@ on:
     - cron: "23 */6 * * *"
   workflow_dispatch:
 
-# Only what the commit needs. No packages, no actions, no pull-requests.
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: bump-formula
   cancel-in-progress: false
 
 jobs:
-  bump:
-    # A fork that inherits this workflow must never push, and has no write token
-    # anyway; failing the guard makes that explicit rather than incidental.
+  # 1. Work out whether there is anything to do, and what the new file says.
+  prepare:
     if: github.repository == 'Specboards/homebrew-tap'
     runs-on: ubuntu-latest
+    outputs:
+      changed: ${{ steps.bump.outputs.changed }}
+      version: ${{ steps.bump.outputs.version }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -43,38 +50,85 @@ jobs:
           node-version: 22
 
       - name: Rewrite url and sha256 for the latest release
-        run: node scripts/bump-formula.mjs
-
-      - name: Stop here if the formula was already current
-        id: changed
+        id: bump
         run: |
+          node scripts/bump-formula.mjs | tee /tmp/bump.log
+          grep -E '^(changed|version)=' /tmp/bump.log >> "$GITHUB_OUTPUT"
           if git diff --quiet -- Formula/specboards.rb; then
-            echo "changed=false" >> "$GITHUB_OUTPUT"
             echo "Formula already matches the latest release."
           else
-            echo "changed=true" >> "$GITHUB_OUTPUT"
             git --no-pager diff -- Formula/specboards.rb
           fi
 
-      # Homebrew refuses to audit a formula by file path, so tap this checkout
-      # as if it were the real thing. `--online` is the point: it fetches the
-      # url the formula now names, which catches a bump that parses fine but
-      # points at something that is not there.
-      - name: Audit the result
-        if: steps.changed.outputs.changed == 'true'
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: steps.bump.outputs.changed == 'true'
+        with:
+          name: formula
+          path: Formula/specboards.rb
+          if-no-files-found: error
+
+  # 2. Prove it installs, on the platform Homebrew users are actually on.
+  verify:
+    needs: prepare
+    if: needs.prepare.outputs.changed == 'true'
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: formula
+          path: Formula
+
+      # `brew tap <name> <path>` clones the path's git HEAD, so an uncommitted
+      # formula is invisible to it. Commit locally (never pushed: this checkout
+      # is thrown away) so brew sees the version under test.
+      - name: Stage the candidate formula
+        run: |
+          git config user.name "ci"
+          git config user.email "ci@example.com"
+          git commit -qam "candidate ${{ needs.prepare.outputs.version }}"
+
+      - name: Audit
         run: |
           brew tap specboards/tap "$PWD"
           brew audit --strict --online specboards/tap/specboards
           brew style specboards/tap/specboards
 
-      - name: Commit and push
-        if: steps.changed.outputs.changed == 'true'
+      - name: Install and run it
         run: |
-          version="$(grep -oE 'cli-[0-9]+\.[0-9]+\.[0-9]+\.tgz' Formula/specboards.rb \
-            | sed -E 's/^cli-(.*)\.tgz$/\1/')"
+          brew install specboards/tap/specboards
+          # The formula's own `test do` block asserts this too; asserting the
+          # version here as well is what catches a formula that installs the
+          # wrong release, which the test block would happily pass.
+          specboards version
+          specboards version | grep -qx "specboards ${{ needs.prepare.outputs.version }}"
+          brew test specboards
+
+  # 3. Only now write it down.
+  publish:
+    needs: [prepare, verify]
+    if: needs.prepare.outputs.changed == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: formula
+          path: Formula
+
+      - name: Commit and push
+        run: |
+          if git diff --quiet -- Formula/specboards.rb; then
+            echo "Nothing to commit: main already moved to this version."
+            exit 0
+          fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add Formula/specboards.rb
-          git commit -m "specboards ${version}" \
-            -m "Automated by .github/workflows/bump-formula.yml. The sha256 was computed from the tarball the url names, in the same run."
+          git commit -m "specboards ${{ needs.prepare.outputs.version }}" \
+            -m "Automated by .github/workflows/bump-formula.yml. The sha256 was computed from the tarball the url names, and the formula was installed and run on macOS before this commit."
           git push
