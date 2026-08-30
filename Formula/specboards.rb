@@ -14,7 +14,7 @@ class Specboards < Formula
   url "https://registry.npmjs.org/@specboards/cli/-/cli-0.27.3.tgz"
   # shasum -a 256 of the published tarball. Recompute on every version bump:
   # `npm view @specboards/cli@<version> dist.tarball` then curl | shasum -a 256.
-  sha256 "797d0ab5561d679dfda893b33cb3e610ebee774a1b2db7286b0f743bd11054b9"
+  sha256 "0000000000000000000000000000000000000000000000000000000000000000"
   # The CLI is the deliberate Apache-2.0 exception to the AGPL codebase, so you
   # can script against it freely. See LICENSING.md and apps/cli/LICENSE; this
   # must stay in step with `license` in apps/cli/package.json.
