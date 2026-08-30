@@ -1,9 +1,10 @@
 # Homebrew formula for the Specboards CLI.
 #
-# DO NOT EDIT THIS COPY BY HAND. The maintained source lives in the main repo at
-# `packaging/homebrew/specboards.rb` (Specboards/Specboards). Change it there,
-# then copy the file here on each release; that directory's README.md has the
-# steps for bumping `url` and `sha256`.
+# The maintained SOURCE of this file is `packaging/homebrew/specboards.rb` in
+# Specboards/Specboards. The copy in the tap repo (Specboards/homebrew-tap, as
+# `Formula/specboards.rb`) is what `brew install specboards/tap/specboards`
+# actually reads. The two must stay byte-identical, so edit the source and copy
+# it over; never hand-edit the tap. packaging/homebrew/README.md has the steps.
 
 class Specboards < Formula
   desc "Command-line interface for Specboards (specs, status, GitHub links)"
